@@ -49,6 +49,15 @@ Open http://127.0.0.1:8000.
 
 After a `windows` rebuild, rerun `subwindows`, `thumbs`, and `nsfw` (window IDs change; media is content-keyed, NSFW scores are per window). Subclip boundaries are precomputed; subclip proxies/thumbnails are encoded on demand.
 
+## Tests
+
+The CI suite uses a temporary SQLite database and does not need footage, ffmpeg, a GPU, or downloaded models.
+
+```bash
+uv pip install --python .venv/bin/python -r requirements-test.txt
+.venv/bin/python -m pytest -q
+```
+
 ## UI
 
 - Sidebar: library stats, sections, retrain and CSV export actions.
