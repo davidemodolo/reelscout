@@ -24,6 +24,12 @@ def test_index_and_static_assets(client):
 
 
 def test_stats_excludes_suppressed_and_respects_nsfw_overrides(client):
+    conn = db.connect()
+    try:
+        db.set_feedback(conn, 5, 1)
+    finally:
+        conn.close()
+
     data = client.get("/api/stats").json()
     assert data["sources"] == 2
     assert data["processed"] == 2
@@ -41,7 +47,9 @@ def test_stats_excludes_suppressed_and_respects_nsfw_overrides(client):
 def test_windows_default_hides_nsfw_and_honours_safe_override(client):
     data = client.get("/api/windows").json()
     assert data["total"] == 2
+    assert data["counts"] == {"all": 2, "good": 1, "bad": 1, "none": 0}
     assert [item["id"] for item in data["items"]] == [1, 3]
+    assert all("source_path" not in item for item in data["items"])
     safe = next(item for item in data["items"] if item["id"] == 3)
     assert safe["nsfw_auto"] is True
     assert safe["nsfw"] is False
@@ -51,10 +59,12 @@ def test_windows_default_hides_nsfw_and_honours_safe_override(client):
 def test_windows_nsfw_filters(client):
     only = client.get("/api/windows?nsfw_filter=only").json()
     assert only["total"] == 2
+    assert only["counts"] == {"all": 2, "good": 1, "bad": 0, "none": 1}
     assert [item["id"] for item in only["items"]] == [2, 4]
 
     shown = client.get("/api/windows?nsfw_filter=show").json()
     assert shown["total"] == 4
+    assert shown["counts"] == {"all": 4, "good": 2, "bad": 1, "none": 1}
     assert [item["id"] for item in shown["items"]] == [1, 2, 3, 4]
 
     legacy = client.get("/api/windows?hide_nsfw=0&limit=1").json()
@@ -67,18 +77,29 @@ def test_windows_search_matches_filename_and_prompt(client):
     assert _ids(client.get("/api/windows?q=TEMPLE")) == [1]
     assert _ids(client.get("/api/windows?q=market")) == [3]
     assert _ids(client.get("/api/windows?q=festival&nsfw_filter=show")) == [2]
+    assert _ids(client.get("/api/windows?q=day1&nsfw_filter=show")) == [1, 2]
+    assert _ids(client.get("/api/windows?q=DAY2.MP4&nsfw_filter=show")) == [3, 4]
     assert _ids(client.get("/api/windows?q=missing")) == []
 
 
 def test_windows_label_and_combined_filters(client):
-    assert _ids(client.get("/api/windows?label=good")) == [1]
-    assert _ids(client.get("/api/windows?label=good&nsfw_filter=show")) == [1, 4]
+    good = client.get("/api/windows?label=good").json()
+    assert good["total"] == 1
+    assert good["counts"] == {"all": 2, "good": 1, "bad": 1, "none": 0}
+    assert [item["id"] for item in good["items"]] == [1]
+
+    good_shown = client.get("/api/windows?label=good&nsfw_filter=show").json()
+    assert good_shown["total"] == 2
+    assert good_shown["counts"] == {"all": 4, "good": 2, "bad": 1, "none": 1}
+    assert [item["id"] for item in good_shown["items"]] == [1, 4]
+
     assert _ids(client.get("/api/windows?label=none&nsfw_filter=show")) == [2]
     assert _ids(client.get("/api/windows?label=bad&nsfw_filter=show")) == [3]
 
     filtered = client.get(
         "/api/windows?min_score=0.75&nsfw_filter=show&sort=recent"
     ).json()
+    assert filtered["counts"] == {"all": 2, "good": 1, "bad": 0, "none": 1}
     assert [item["id"] for item in filtered["items"]] == [2, 1]
 
 

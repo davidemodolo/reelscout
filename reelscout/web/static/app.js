@@ -12,6 +12,7 @@ const state = {
   stats: null,
   items: [],
   total: 0,
+  counts: null,
   offset: 0,
   limit: 40,
   selectedId: null,
@@ -137,23 +138,25 @@ function selectedItem() {
 }
 
 function updateTabs() {
-  const stats = state.stats || { windows: 0, nsfw: 0, good: 0, bad: 0 };
-  const all =
-    state.nsfwFilter === "hide"
-      ? Math.max(0, stats.windows - stats.nsfw)
-      : state.nsfwFilter === "only"
-        ? stats.nsfw
-        : stats.windows;
-  const unreviewed = Math.max(0, all - stats.good - stats.bad);
-  const values = {
-    all,
-    none: unreviewed,
-    good: stats.good,
-    bad: stats.bad,
-  };
-  for (const [name, value] of Object.entries(values)) {
+  let values = state.counts;
+  if (!values) {
+    const stats = state.stats || { windows: 0, nsfw: 0, good: 0, bad: 0 };
+    const all =
+      state.nsfwFilter === "hide"
+        ? Math.max(0, stats.windows - stats.nsfw)
+        : state.nsfwFilter === "only"
+          ? stats.nsfw
+          : stats.windows;
+    values = {
+      all,
+      none: Math.max(0, all - stats.good - stats.bad),
+      good: stats.good,
+      bad: stats.bad,
+    };
+  }
+  for (const name of ["all", "none", "good", "bad"]) {
     document.querySelectorAll(`[data-tab-${name}]`).forEach((el) => {
-      el.textContent = value;
+      el.textContent = values[name] ?? 0;
     });
   }
 }
@@ -162,8 +165,9 @@ function updateHeaderCounts() {
   document.querySelectorAll("[data-stat-total]").forEach((el) => {
     el.textContent = state.total;
   });
+  const libraryTotal = state.counts ? state.counts.all : state.total;
   document.querySelectorAll("[data-nav-all]").forEach((el) => {
-    el.textContent = state.total;
+    el.textContent = libraryTotal;
   });
   $("shown").textContent = state.items.length;
   $("shownTotal").textContent = `${state.items.length} / ${state.total}`;
@@ -316,6 +320,7 @@ async function loadWindows(reset = true) {
     const data = await api(`/api/windows?${params}`);
     if (requestId !== state.requestId) return;
     state.total = data.total;
+    state.counts = data.counts || null;
     state.items = reset ? data.items : state.items.concat(data.items);
     state.offset = state.items.length;
     updateTabs();
@@ -498,11 +503,22 @@ async function sendFeedback(id, label) {
     return;
   }
   const item = state.items.find((entry) => entry.id === id);
-  if (item) item.feedback = label === "good" ? 1 : label === "bad" ? -1 : null;
+  if (item) {
+    const previous = item.feedback;
+    const next = label === "good" ? 1 : label === "bad" ? -1 : null;
+    if (state.counts && previous !== next) {
+      const before = previous === 1 ? "good" : previous === -1 ? "bad" : "none";
+      const after = next === 1 ? "good" : next === -1 ? "bad" : "none";
+      state.counts[before] = Math.max(0, (state.counts[before] || 0) - 1);
+      state.counts[after] = (state.counts[after] || 0) + 1;
+    }
+    item.feedback = next;
+  }
   await loadStats();
   if (state.label) {
     await loadWindows(true);
   } else {
+    updateTabs();
     renderRows();
     renderInspector();
   }
@@ -832,7 +848,7 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     return;
   }
-  if (key === " " && selectedItem()) {
+  if (key === " " && selectedItem() && !event.target.closest?.("button, a")) {
     togglePlay();
     event.preventDefault();
     return;
