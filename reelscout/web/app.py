@@ -168,8 +168,20 @@ def api_stats() -> dict:
         sources = db.sources(conn)
         processed = sum(1 for source in sources if source.processed_at)
         windows = conn.execute("SELECT COUNT(*) AS n FROM windows WHERE suppressed = 0").fetchone()["n"]
-        good = conn.execute("SELECT COUNT(*) AS n FROM feedback WHERE label = 1").fetchone()["n"]
-        bad = conn.execute("SELECT COUNT(*) AS n FROM feedback WHERE label = -1").fetchone()["n"]
+        good = conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM feedback f
+            JOIN windows w ON w.id = f.window_id
+            WHERE f.label = 1 AND w.suppressed = 0
+            """
+        ).fetchone()["n"]
+        bad = conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM feedback f
+            JOIN windows w ON w.id = f.window_id
+            WHERE f.label = -1 AND w.suppressed = 0
+            """
+        ).fetchone()["n"]
         days = conn.execute(
             """
             SELECT substr(s.recorded_at, 1, 10) AS day, COUNT(*) AS n
@@ -212,6 +224,7 @@ def api_windows(
     group_by_file: int = 0,
     nsfw_filter: str = "hide",
     hide_nsfw: int | None = None,
+    q: str | None = None,
     limit: int = 80,
     offset: int = 0,
 ) -> dict:
@@ -231,18 +244,21 @@ def api_windows(
         items = [item for item in items if item["top_category"] == category]
     if day:
         items = [item for item in items if (item["recorded_at"] or "").startswith(day)]
-    if label == "good":
-        items = [item for item in items if item["feedback"] == 1]
-    elif label == "bad":
-        items = [item for item in items if item["feedback"] == -1]
-    elif label == "none":
-        items = [item for item in items if item["feedback"] is None]
+    if q and q.strip():
+        needle = q.strip().lower()
+        items = [
+            item
+            for item in items
+            if needle in (item["relpath"] or "").lower()
+            or needle in (item["best_prompt"] or "").lower()
+        ]
     items = [item for item in items if item["score"] >= min_score]
     if date_from:
         items = [item for item in items if item["recorded_at"] and item["recorded_at"][:10] >= date_from]
     if date_to:
         items = [item for item in items if item["recorded_at"] and item["recorded_at"][:10] <= date_to]
     for item in items:
+        item.pop("source_path", None)
         item["media_key"] = media.media_key(item["source_id"], item["start_s"], item["end_s"])
         item["media_version"] = config.PROXY_VERSION
         item["subclip_count"] = sub_counts.get(int(item["id"]), 0)
@@ -254,6 +270,18 @@ def api_windows(
         items = [item for item in items if not item["nsfw"]]
     elif nsfw_filter == "only":
         items = [item for item in items if item["nsfw"]]
+    counts = {
+        "all": len(items),
+        "good": sum(1 for item in items if item["feedback"] == 1),
+        "bad": sum(1 for item in items if item["feedback"] == -1),
+        "none": sum(1 for item in items if item["feedback"] is None),
+    }
+    if label == "good":
+        items = [item for item in items if item["feedback"] == 1]
+    elif label == "bad":
+        items = [item for item in items if item["feedback"] == -1]
+    elif label == "none":
+        items = [item for item in items if item["feedback"] is None]
     if sort == "learned" and weights:
         scores = ranking.learned_scores(weights, items)
         for item, value in zip(items, scores):
@@ -275,6 +303,7 @@ def api_windows(
         "weights": weights,
         "sort": sort,
         "nsfw_filter": nsfw_filter,
+        "counts": counts,
     }
 
 

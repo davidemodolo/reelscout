@@ -1,0 +1,5 @@
+# Minimal dependencies for the web/API test suite. The media/model stack is intentionally excluded.
+fastapi==0.141.1
+httpx==0.28.1
+numpy==2.5.3
+pytest==9.1.1

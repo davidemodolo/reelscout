@@ -49,14 +49,24 @@ Open http://127.0.0.1:8000.
 
 After a `windows` rebuild, rerun `subwindows`, `thumbs`, and `nsfw` (window IDs change; media is content-keyed, NSFW scores are per window). Subclip boundaries are precomputed; subclip proxies/thumbnails are encoded on demand.
 
+## Tests
+
+The CI suite uses a temporary SQLite database and does not need footage, ffmpeg, a GPU, or downloaded models.
+
+```bash
+uv pip install --python .venv/bin/python -r requirements-test.txt
+.venv/bin/python -m pytest -q
+```
+
 ## UI
 
-- Sort: score, most recent, learned rank.
-- Filters: category, review state, NSFW (hide / show / only NSFW), date range (only dates present in the library), group by file, minimum score.
+- Sidebar: library stats, sections, retrain and CSV export actions.
+- Main list: searchable shortlist with review tabs; each row shows the frame, moment, clock, category and score.
+- Inspector: video preview, score/signal breakdown, approve/reject/clear, and NSFW evidence plus **NSFW**, **Safe**, **Clear NSFW** controls.
 - **Highlights** opens a modal with a 30s timeline and 10s/12s/15s cuts of the strongest moments, plus the full window. Each cut shows its absolute times and signal type; proxies are generated lazily.
-- NSFW cards show the evidence (for example `21:33 · adult shop with adult magazines and videos`) and expose **NSFW**, **Safe**, **Clear NSFW**.
-- Approve / Reject / Clear, Retrain ranker, Export approved CSV.
-- Keys: `j`/`k` move, `a` approve, `r` reject, `c` clear, `space` play/pause.
+- Bottom dock: quick category filters, active filter count, and Open highlights.
+- Filters drawer: sort, category, review state, NSFW (hide / show / only NSFW), date range, group by file, minimum score, retrain, export.
+- Keys: `j`/`k` move, `a` approve, `r` reject, `c` clear, `space` play/pause, `h` highlights.
 
 ## Minimum hardware
 
