@@ -212,6 +212,7 @@ def api_windows(
     group_by_file: int = 0,
     nsfw_filter: str = "hide",
     hide_nsfw: int | None = None,
+    q: str | None = None,
     limit: int = 80,
     offset: int = 0,
 ) -> dict:
@@ -237,6 +238,14 @@ def api_windows(
         items = [item for item in items if item["feedback"] == -1]
     elif label == "none":
         items = [item for item in items if item["feedback"] is None]
+    if q and q.strip():
+        needle = q.strip().lower()
+        items = [
+            item
+            for item in items
+            if needle in (item["relpath"] or "").lower()
+            or needle in (item["best_prompt"] or "").lower()
+        ]
     items = [item for item in items if item["score"] >= min_score]
     if date_from:
         items = [item for item in items if item["recorded_at"] and item["recorded_at"][:10] >= date_from]

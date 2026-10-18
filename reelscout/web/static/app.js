@@ -7,53 +7,109 @@ const state = {
   minScore: 0,
   nsfwFilter: "hide",
   groupByFile: false,
+  q: "",
   days: [],
-  lastSource: null,
+  stats: null,
   items: [],
   total: 0,
   offset: 0,
-  limit: 120,
-  index: -1,
+  limit: 40,
+  selectedId: null,
   loading: false,
   requestId: 0,
   highlight: null,
 };
 
-const grid = document.getElementById("grid");
-const statsEl = document.getElementById("stats");
-const statusEl = document.getElementById("status");
-const sortEl = document.getElementById("sort");
-const categoryEl = document.getElementById("category");
-const labelEl = document.getElementById("label");
-const dateFromEl = document.getElementById("dateFrom");
-const dateToEl = document.getElementById("dateTo");
-const minScoreEl = document.getElementById("minScore");
-const minScoreValueEl = document.getElementById("minScoreValue");
-const retrainEl = document.getElementById("retrain");
-const loadMoreEl = document.getElementById("loadMore");
-const nsfwFilterEl = document.getElementById("nsfwFilter");
-const groupByFileEl = document.getElementById("groupByFile");
-const highlightDialog = document.getElementById("highlightDialog");
-const highlightInfoEl = document.getElementById("highlightInfo");
-const highlightTimelineEl = document.getElementById("highlightTimeline");
-const highlightVideoEl = document.getElementById("highlightVideo");
-const highlightHintEl = document.getElementById("highlightHint");
-const closeHighlightsEl = document.getElementById("closeHighlights");
+const $ = (id) => document.getElementById(id);
+const grid = $("grid");
+const inspector = $("inspector");
+const statusEl = $("status");
+const searchEl = $("search");
+const filterDrawer = $("filterDrawer");
+const sortEl = $("sort");
+const categoryEl = $("category");
+const labelEl = $("label");
+const dateFromEl = $("dateFrom");
+const dateToEl = $("dateTo");
+const groupByFileEl = $("groupByFile");
+const nsfwFilterEl = $("nsfwFilter");
+const minScoreEl = $("minScore");
+const minScoreValueEl = $("minScoreValue");
+const loadMoreEl = $("loadMore");
+const quickFiltersEl = $("quickFilters");
+const reviewTabsEl = $("reviewTabs");
 
+let highlightDialog = null;
+let shortcutsDialog = null;
+
+const CATEGORIES = {
+  landmark: "Scenery",
+  interaction: "People",
+  food_shop: "Food / shop",
+};
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_LONG = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ESCAPES[char]);
 }
 
+function catName(value) {
+  return CATEGORIES[value] || "Moment";
+}
+
+function title(item) {
+  const text = item.best_prompt || "Untitled moment";
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function fileName(item) {
+  return String(item.relpath || "").split("/").pop() || "Untitled";
+}
+
 function fmt(seconds) {
-  const total = Math.round(seconds);
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const secs = total % 60;
   return hours
     ? `${hours}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
-    : `${minutes}:${String(secs).padStart(2, "0")}`;
+    : `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function fmtRange(item) {
+  return `${fmt(item.start_s)}–${fmt(item.end_s)}`;
+}
+
+function fmtStamp(item) {
+  if (!item.recorded_at) return "Undated";
+  const [date, time = ""] = String(item.recorded_at).split(" ");
+  const [, month, day] = date.split("-");
+  return `${MONTHS[Number(month) - 1] || month} ${day} · ${time.slice(0, 5)}`;
+}
+
+function fmtScore(item) {
+  return String(Math.round(Number(item.score || 0) * 100));
+}
+
+function fmtDuration(item) {
+  return `${Math.round(Number(item.end_s || 0) - Number(item.start_s || 0))}s`;
+}
+
+function mediaVersion(item) {
+  return encodeURIComponent(`${item.media_key || item.id}-${item.media_version || "1"}`);
+}
+
+function thumbURL(item) {
+  return `/api/media/${item.id}/thumb.jpg?v=${mediaVersion(item)}`;
+}
+
+function clipURL(item) {
+  return `/api/media/${item.id}/clip.mp4?v=${mediaVersion(item)}`;
 }
 
 function setStatus(message, isError = false) {
@@ -69,88 +125,173 @@ async function api(url, options) {
       const body = await response.json();
       detail = body.detail || detail;
     } catch (error) {
-      /* keep statusText */
+      void error;
     }
     throw new Error(`${response.status} ${detail}`);
   }
   return response.json();
 }
 
-function cardHTML(w) {
-  const classes = [];
-  if (w.feedback === 1) classes.push("approved");
-  if (w.feedback === -1) classes.push("rejected");
-  if (w.nsfw) classes.push("nsfw");
-  const category = esc((w.top_category || "").replace("_", " / "));
-  const learned =
-    w.learned_score !== undefined ? `<span class="badge learned">${w.learned_score.toFixed(3)}</span>` : "";
-  const nsfwBadge = w.nsfw ? `<span class="badge nsfw">NSFW</span>` : "";
-  const version = encodeURIComponent(`${w.media_key || w.id}-${w.media_version || "1"}`);
-  return `<article class="card ${classes.join(" ")}" data-id="${w.id}" tabindex="0">
-    <div class="video-wrap">
-      <video preload="none" loop playsinline controls poster="/api/media/${w.id}/thumb.jpg?v=${version}" src="/api/media/${w.id}/clip.mp4?v=${version}"></video>
-      <button class="play-overlay" data-play="${w.id}" aria-label="Play clip">▶</button>
-    </div>
-    <div class="meta">
-      <div class="row">
-        <span class="badge cat ${esc(w.top_category)}">${category}</span>
-        ${nsfwBadge}
-        <span class="badge score">${w.score.toFixed(3)}</span>
-        ${learned}
-      </div>
-      <div class="prompt">${esc(w.best_prompt)}</div>
-      <div class="where">${w.recorded_at ? `${esc(w.recorded_at.slice(0, 10))} · ` : ""}${esc(w.relpath)} · ${fmt(w.start_s)}–${fmt(w.end_s)}</div>
-      <div class="breakdown">novelty ${w.novelty.toFixed(2)} · category ${w.category.toFixed(2)} · audio ${w.audio.toFixed(2)} · dwell ${w.dwell.toFixed(2)}</div>
-      ${w.nsfw ? `<div class="breakdown nsfw-meta" title="auto score ${Number(w.nsfw_score).toFixed(3)}">NSFW · ${esc(w.nsfw_reason || "flagged")}${w.nsfw_label === 1 ? " · confirmed" : ""}</div>` : ""}
-      ${w.subclip_count ? `<div class="actions highlight-bar"><button data-subclips="${w.id}" type="button">Highlights</button><span class="hint">${w.subclip_count} cuts</span></div>` : ""}
-      <div class="actions">
-        <button data-action="good" title="approve (a)">Approve</button>
-        <button data-action="bad" title="reject (r)">Reject</button>
-        <button data-action="clear" title="clear (c)">Clear</button>
-      </div>
-      <div class="actions nsfw-bar">
-        <button data-nsfw="yes" title="confirm NSFW">NSFW</button>
-        <button data-nsfw="safe" title="mark safe / false positive">Safe</button>
-        <button data-nsfw="clear" title="clear NSFW decision">Clear NSFW</button>
-      </div>
-    </div>
-  </article>`;
+function selectedItem() {
+  return state.items.find((item) => item.id === state.selectedId) || null;
 }
 
-function updateLoadMore() {
+function updateTabs() {
+  const stats = state.stats || { windows: 0, nsfw: 0, good: 0, bad: 0 };
+  const all =
+    state.nsfwFilter === "hide"
+      ? Math.max(0, stats.windows - stats.nsfw)
+      : state.nsfwFilter === "only"
+        ? stats.nsfw
+        : stats.windows;
+  const unreviewed = Math.max(0, all - stats.good - stats.bad);
+  const values = {
+    all,
+    none: unreviewed,
+    good: stats.good,
+    bad: stats.bad,
+  };
+  for (const [name, value] of Object.entries(values)) {
+    document.querySelectorAll(`[data-tab-${name}]`).forEach((el) => {
+      el.textContent = value;
+    });
+  }
+}
+
+function updateHeaderCounts() {
+  document.querySelectorAll("[data-stat-total]").forEach((el) => {
+    el.textContent = state.total;
+  });
+  document.querySelectorAll("[data-nav-all]").forEach((el) => {
+    el.textContent = state.total;
+  });
+  $("shown").textContent = state.items.length;
+  $("shownTotal").textContent = `${state.items.length} / ${state.total}`;
   loadMoreEl.hidden = state.items.length >= state.total;
 }
 
-function groupHeaderHTML(w) {
-  const date = w.recorded_at ? esc(w.recorded_at.slice(0, 10)) : "unknown date";
-  return `<div class="group-header">${date} · ${esc(w.relpath)}</div>`;
+function activeFilterCount() {
+  let count = 0;
+  if (state.category) count += 1;
+  if (state.label) count += 1;
+  if (state.dateFrom || state.dateTo) count += 1;
+  if (state.minScore > 0) count += 1;
+  if (state.nsfwFilter !== "hide") count += 1;
+  if (state.groupByFile) count += 1;
+  if (state.q) count += 1;
+  if (state.sort !== "score") count += 1;
+  return count;
 }
 
-function render(reset) {
-  if (reset) {
-    grid.innerHTML = "";
-    state.lastSource = null;
-  }
-  if (state.items.length === 0) {
-    grid.innerHTML = `<p class="empty">no windows match the filters</p>`;
-    updateLoadMore();
-    return;
-  }
-  const existing = reset ? 0 : grid.querySelectorAll(".card").length;
-  const parts = [];
-  for (const w of state.items.slice(existing)) {
-    if (state.groupByFile && w.source_id !== state.lastSource) {
-      parts.push(groupHeaderHTML(w));
-    }
-    state.lastSource = w.source_id;
-    parts.push(cardHTML(w));
-  }
-  grid.insertAdjacentHTML("beforeend", parts.join(""));
-  updateLoadMore();
+function updateFilterCount() {
+  $("filterCount").textContent = activeFilterCount();
 }
 
-async function load(reset = true) {
-  if (!reset && state.loading) return;
+function syncQuickFilters() {
+  quickFiltersEl.querySelectorAll("button").forEach((button) => {
+    button.classList.toggle("is-active", button.dataset.cat === state.category);
+  });
+}
+
+function syncReviewTabs() {
+  reviewTabsEl.querySelectorAll("button").forEach((button) => {
+    button.classList.toggle("is-active", button.dataset.view === state.label);
+  });
+}
+
+function syncControls() {
+  sortEl.value = state.sort;
+  categoryEl.value = state.category;
+  labelEl.value = state.label;
+  groupByFileEl.checked = state.groupByFile;
+  nsfwFilterEl.value = state.nsfwFilter;
+  minScoreEl.value = String(state.minScore);
+  minScoreValueEl.textContent = state.minScore.toFixed(2);
+  dateFromEl.value = state.dateFrom;
+  dateToEl.value = state.dateTo;
+  searchEl.value = state.q;
+  syncQuickFilters();
+  syncReviewTabs();
+  updateFilterCount();
+}
+
+function periodLabel(days) {
+  if (!days.length) return "Library";
+  const sorted = days.map((day) => day.day).sort();
+  const first = sorted[0].split("-");
+  const last = sorted[sorted.length - 1].split("-");
+  if (first[0] === last[0] && first[1] === last[1]) {
+    return `${MONTHS_LONG[Number(first[1]) - 1]} ${first[0]}`;
+  }
+  if (first[0] === last[0]) {
+    return `${MONTHS_LONG[Number(first[1]) - 1]}–${MONTHS_LONG[Number(last[1]) - 1]} ${first[0]}`;
+  }
+  return `${MONTHS_LONG[Number(first[1]) - 1]} ${first[0]}–${MONTHS_LONG[Number(last[1]) - 1]} ${last[0]}`;
+}
+
+function populateDates() {
+  const days = state.days.map((day) => day.day);
+  if (state.dateFrom && !days.includes(state.dateFrom)) state.dateFrom = "";
+  if (state.dateTo && !days.includes(state.dateTo)) state.dateTo = "";
+  const options = state.days
+    .map((day) => `<option value="${esc(day.day)}">${esc(day.day)} (${day.n})</option>`)
+    .join("");
+  for (const [select, value] of [
+    [dateFromEl, state.dateFrom],
+    [dateToEl, state.dateTo],
+  ]) {
+    select.innerHTML = `<option value="">Any</option>${options}`;
+    select.value = value;
+  }
+}
+
+async function loadStats() {
+  try {
+    const data = await api("/api/stats");
+    state.stats = data;
+    state.days = data.days || [];
+    document.querySelectorAll("[data-stat-windows]").forEach((el) => {
+      el.textContent = data.windows;
+    });
+    document.querySelectorAll("[data-stat-hours]").forEach((el) => {
+      el.textContent = data.hours;
+    });
+    document.querySelectorAll("[data-stat-sources]").forEach((el) => {
+      el.textContent = data.sources;
+    });
+    document.querySelectorAll("[data-stat-nsfw]").forEach((el) => {
+      el.textContent = `${data.nsfw || 0} NSFW`;
+    });
+    const reviewed = data.good + data.bad;
+    document.querySelectorAll("[data-reviewed]").forEach((el) => {
+      el.textContent = reviewed;
+    });
+    const progress = data.windows ? Math.min(100, (reviewed / data.windows) * 100) : 0;
+    document.querySelector(".f-progress i").style.width = `${progress}%`;
+    $("libraryPeriod").textContent = periodLabel(state.days);
+    populateDates();
+    syncControls();
+    updateTabs();
+  } catch (error) {
+    setStatus(`Failed to load stats: ${error.message}`, true);
+  }
+}
+
+function filterSummary() {
+  const bits = [];
+  if (state.category) bits.push(catName(state.category));
+  if (state.label) bits.push(`review: ${state.label}`);
+  if (state.q) bits.push(`“${state.q}”`);
+  if (state.dateFrom || state.dateTo) bits.push(`${state.dateFrom || "…"} → ${state.dateTo || "…"}`);
+  if (state.minScore > 0) bits.push(`score ≥ ${state.minScore.toFixed(2)}`);
+  if (state.nsfwFilter === "hide") bits.push("NSFW hidden");
+  else if (state.nsfwFilter === "only") bits.push("only NSFW");
+  if (state.groupByFile) bits.push("grouped by file");
+  return bits.length ? ` · ${bits.join(" · ")}` : "";
+}
+
+async function loadWindows(reset = true) {
+  if (!reset && (state.loading || state.items.length >= state.total)) return;
   const requestId = ++state.requestId;
   state.loading = true;
   if (reset) {
@@ -169,73 +310,177 @@ async function load(reset = true) {
   if (state.label) params.set("label", state.label);
   if (state.dateFrom) params.set("date_from", state.dateFrom);
   if (state.dateTo) params.set("date_to", state.dateTo);
+  if (state.q) params.set("q", state.q);
+
   try {
     const data = await api(`/api/windows?${params}`);
     if (requestId !== state.requestId) return;
     state.total = data.total;
     state.items = reset ? data.items : state.items.concat(data.items);
     state.offset = state.items.length;
-    if (reset) state.index = state.items.length ? 0 : -1;
-    render(reset);
-    const range = state.dateFrom || state.dateTo ? ` · ${state.dateFrom || "…"} → ${state.dateTo || "…"}` : "";
-    const nsfwNote =
-      state.nsfwFilter === "hide" ? " · NSFW hidden" : state.nsfwFilter === "only" ? " · only NSFW" : "";
-    const groupNote = state.groupByFile ? " · grouped by file" : "";
+    updateTabs();
+    if (!state.items.some((item) => item.id === state.selectedId)) {
+      state.selectedId = state.items.length ? state.items[0].id : null;
+    }
+    render();
+    updateHeaderCounts();
+    updateFilterCount();
     setStatus(
       state.total
-        ? `showing ${state.items.length} of ${state.total} windows${range}${nsfwNote}${groupNote}`
-        : "no windows match the filters",
+        ? `Showing ${state.items.length} of ${state.total} windows${filterSummary()}`
+        : `No windows match the filters${filterSummary()}`,
     );
-    if (reset && state.index >= 0) focusCard(0, false);
   } catch (error) {
-    if (requestId === state.requestId) setStatus(`failed to load windows: ${error.message}`, true);
+    if (requestId === state.requestId) {
+      setStatus(`Failed to load windows: ${error.message}`, true);
+    }
   } finally {
     if (requestId === state.requestId) state.loading = false;
   }
 }
 
-function refreshDateSelects() {
-  const days = state.days.map((d) => d.day);
-  for (const [select, value] of [
-    [dateFromEl, state.dateFrom],
-    [dateToEl, state.dateTo],
-  ]) {
-    const options = [`<option value="">any</option>`]
-      .concat(state.days.map((d) => `<option value="${d.day}">${d.day} (${d.n})</option>`))
-      .join("");
-    select.innerHTML = options;
-    select.value = days.includes(value) ? value : "";
+function rowHTML(item, index) {
+  const classes = ["f-row"];
+  if (item.id === state.selectedId) classes.push("is-active");
+  if (item.feedback === 1) classes.push("is-approved");
+  if (item.feedback === -1) classes.push("is-rejected");
+  if (item.nsfw) classes.push("is-nsfw");
+  return `<button class="${classes.join(" ")}" type="button" data-id="${item.id}">
+    <span class="f-num">${String(index + 1).padStart(2, "0")}</span>
+    <span class="f-thumb"><img src="${thumbURL(item)}" alt="" loading="lazy"></span>
+    <span class="f-row-main"><strong>${esc(title(item))}</strong><small>${esc(fileName(item))}</small></span>
+    <span class="f-clock">${fmtRange(item)}</span>
+    <span class="f-type">${esc(catName(item.top_category))}</span>
+    <span class="f-row-score">${fmtScore(item)}</span>
+  </button>`;
+}
+
+function renderRows() {
+  if (!state.items.length) {
+    grid.innerHTML = `<p class="f-empty">No windows match this view.</p>`;
+    return;
   }
-  if (!days.includes(state.dateFrom)) state.dateFrom = "";
-  if (!days.includes(state.dateTo)) state.dateTo = "";
+  const counts = new Map();
+  for (const item of state.items) {
+    counts.set(item.source_id, (counts.get(item.source_id) || 0) + 1);
+  }
+  const parts = [];
+  let lastSource = null;
+  for (const [index, item] of state.items.entries()) {
+    if (state.groupByFile && item.source_id !== lastSource) {
+      parts.push(`<div class="f-group">
+        <span>${esc((item.recorded_at || "").slice(0, 10) || "unknown date")}</span>
+        <strong>${esc(item.relpath)}</strong>
+        <span>${counts.get(item.source_id)} windows</span>
+      </div>`);
+    }
+    lastSource = item.source_id;
+    parts.push(rowHTML(item, index));
+  }
+  grid.innerHTML = parts.join("");
 }
 
-async function loadStats() {
-  try {
-    const data = await api("/api/stats");
-    statsEl.textContent = `${data.processed}/${data.sources} clips processed · ${data.hours} h · ${data.windows} windows · ${data.good} 👍 / ${data.bad} 👎 · ${data.nsfw || 0} NSFW`;
-    state.days = data.days || [];
-    refreshDateSelects();
-  } catch (error) {
-    setStatus(`failed to load stats: ${error.message}`, true);
+function renderInspector() {
+  const item = selectedItem();
+  if (!item) {
+    inspector.innerHTML = `<p class="f-empty">Select a moment to inspect it.</p>`;
+    return;
+  }
+  const override = item.nsfw_label;
+  const nsfwState =
+    override === 1 ? "confirmed" : override === -1 ? "marked safe" : item.nsfw ? "flagged by review" : "not flagged";
+  const reason = item.nsfw_reason
+    ? `<p>${esc(item.nsfw_reason)}</p>`
+    : "";
+  const goodActive = item.feedback === 1 ? " is-active" : "";
+  const badActive = item.feedback === -1 ? " is-active" : "";
+  const nsfwActive = override === 1 ? " is-active" : "";
+  const safeActive = override === -1 ? " is-active" : "";
+  const signals = [
+    ["Dwell", item.dwell],
+    ["Novelty", item.novelty],
+    ["Audio", item.audio],
+  ]
+    .map(
+      ([label, value]) =>
+        `<span class="f-signal"><span>${label}</span><i><b style="width:${Math.round(Number(value || 0) * 100)}%"></b></i><em>${Number(value || 0).toFixed(2)}</em></span>`,
+    )
+    .join("");
+
+  inspector.innerHTML = `<div class="f-inspector-inner">
+    <figure class="f-figure">
+      <video class="f-video" id="inspectorVideo" controls playsinline preload="metadata" poster="${thumbURL(item)}" src="${clipURL(item)}"></video>
+      <span class="f-figure-id">#${item.id}</span>
+      <span class="${item.nsfw ? "f-flag" : "f-safe"}">${item.nsfw ? "NSFW" : "Not flagged"}</span>
+      <span class="f-figure-score">${fmtScore(item)}</span>
+    </figure>
+
+    <div class="f-inspector-copy">
+      <p class="f-label">${esc(catName(item.top_category))} / ${esc(fmtStamp(item))}</p>
+      <h2>${esc(title(item))}</h2>
+      <p class="f-file">${esc(fileName(item))} <span>·</span> ${fmtRange(item)}</p>
+    </div>
+
+    <div class="f-score-row">
+      <span class="f-score">${fmtScore(item)}</span>
+      <span class="f-score-caption">score<br><b>/ 100</b></span>
+      <span class="f-score-meter"><i style="width:${fmtScore(item)}%"></i></span>
+    </div>
+
+    <div class="f-signals">${signals}</div>
+
+    <dl class="f-meta">
+      <div><dt>Window</dt><dd>${fmtDuration(item)}</dd></div>
+      <div><dt>Cuts</dt><dd>${item.subclip_count || 0} ready</dd></div>
+      <div><dt>Category</dt><dd>${esc(item.top_category)}</dd></div>
+      <div><dt>Blur</dt><dd>${Number(item.blur_ratio || 0).toFixed(2)}</dd></div>
+    </dl>
+
+    <div class="f-inspector-actions">
+      <button class="f-approve${goodActive}" type="button" data-action="good">Approve <span>✓</span></button>
+      <button class="${badActive.trim()}" type="button" data-action="bad">Reject</button>
+      <button class="${(item.feedback === null ? "is-active" : "").trim()}" type="button" data-action="clear">Clear</button>
+      <button class="f-highlight" type="button" data-highlights="${item.id}">Open highlights <span>↗</span></button>
+    </div>
+
+    <div class="f-nsfw">
+      <div class="f-nsfw-head">
+        <span>NSFW check</span>
+        <span class="f-nsfw-state ${item.nsfw ? "is-flagged" : ""}">${nsfwState}</span>
+      </div>
+      ${reason}
+      <div class="f-nsfw-actions">
+        <button class="${nsfwActive.trim()}" type="button" data-nsfw="yes">NSFW</button>
+        <button class="${safeActive.trim()}" type="button" data-nsfw="safe">Safe</button>
+        <button type="button" data-nsfw="clear">Clear NSFW</button>
+      </div>
+    </div>
+    <p class="f-hint">a approve · r reject · c clear · space play/pause</p>
+  </div>`;
+}
+
+function render() {
+  renderRows();
+  renderInspector();
+}
+
+function selectItem(id, scroll = false) {
+  if (!state.items.some((item) => item.id === id)) return;
+  state.selectedId = id;
+  grid.querySelectorAll(".f-row").forEach((row) => {
+    row.classList.toggle("is-active", Number(row.dataset.id) === id);
+  });
+  renderInspector();
+  if (scroll) {
+    grid.querySelector(`.f-row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
   }
 }
 
-function focusCard(index, scroll = true) {
-  if (index < 0 || index >= state.items.length) return;
-  state.index = index;
-  const card = grid.querySelector(`[data-id="${state.items[index].id}"]`);
-  if (!card) return;
-  card.focus({ preventScroll: true });
-  if (scroll) card.scrollIntoView({ block: "center", behavior: "smooth" });
-}
-
-function togglePlay(id) {
-  const wrap = grid.querySelector(`[data-id="${id}"] .video-wrap`);
-  if (!wrap) return;
-  const video = wrap.querySelector("video");
+function togglePlay() {
+  const video = $("inspectorVideo");
+  if (!video) return;
   if (video.paused) {
-    video.play().catch((error) => setStatus(`cannot play clip: ${error.message}`, true));
+    video.play().catch((error) => setStatus(`Cannot play clip: ${error.message}`, true));
   } else {
     video.pause();
   }
@@ -249,18 +494,19 @@ async function sendFeedback(id, label) {
       body: JSON.stringify({ label }),
     });
   } catch (error) {
-    setStatus(`feedback not saved: ${error.message}`, true);
+    setStatus(`Feedback not saved: ${error.message}`, true);
     return;
   }
   const item = state.items.find((entry) => entry.id === id);
   if (item) item.feedback = label === "good" ? 1 : label === "bad" ? -1 : null;
-  const card = grid.querySelector(`[data-id="${id}"]`);
-  if (card) {
-    card.classList.toggle("approved", label === "good");
-    card.classList.toggle("rejected", label === "bad");
+  await loadStats();
+  if (state.label) {
+    await loadWindows(true);
+  } else {
+    renderRows();
+    renderInspector();
   }
-  loadStats();
-  if (state.label) load(true);
+  setStatus(`Feedback saved for #${id}.`);
 }
 
 async function sendNsfw(id, label) {
@@ -274,231 +520,337 @@ async function sendNsfw(id, label) {
     setStatus(`NSFW label not saved: ${error.message}`, true);
     return;
   }
-  loadStats();
-  load(true);
+  await loadStats();
+  await loadWindows(true);
+  setStatus(`NSFW decision saved for #${id}.`);
 }
 
-function renderHighlightDialog(parent, data) {
-  const start = Number(data.window_start_s);
-  const end = Number(data.window_end_s);
-  const total = Math.max(0.001, end - start);
-  const position = (value) =>
-    Math.max(0, Math.min(100, ((Number(value) - start) / total) * 100));
-  const parts = [
-    parent.recorded_at ? parent.recorded_at.slice(0, 10) : "",
-    parent.relpath,
-    `${fmt(parent.start_s)}–${fmt(parent.end_s)}`,
-    parent.nsfw ? "NSFW" : "",
-  ].filter(Boolean);
-  highlightInfoEl.textContent = parts.join(" · ");
-
-  const rows = data.items.map((item) => {
-    const left = position(item.start_s);
-    const width = Math.max(0.8, position(item.end_s) - left);
-    return `<button class="timeline-row" type="button" data-subclip="${item.id}" data-variant="${esc(item.variant)}" title="${esc(item.label)} · ${esc(item.kind)}">
-      <span class="timeline-label">${esc(item.label)} · ${Math.round(item.duration)}s</span>
-      <span class="timeline-track"><span class="timeline-bar" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></span></span>
-      <span class="timeline-time">${fmt(item.start_s)}–${fmt(item.end_s)}</span>
-    </button>`;
-  });
-  rows.push(`<button class="timeline-row" type="button" data-subclip="full" data-variant="full">
-    <span class="timeline-label">Full window · ${Math.round(total)}s</span>
-    <span class="timeline-track"><span class="timeline-bar" style="left:0%;width:100%"></span></span>
-    <span class="timeline-time">${fmt(start)}–${fmt(end)}</span>
-  </button>`);
-  highlightTimelineEl.innerHTML = `<div class="timeline-ruler">
-    <span></span>
-    <span class="ruler-track"><span>${fmt(start)}</span><span>${fmt(start + total / 2)}</span><span>${fmt(end)}</span></span>
-    <span></span>
-  </div>${rows.join("")}`;
-}
-
-function selectHighlight(key, autoplay = true) {
-  const context = state.highlight;
-  if (!context) return;
-  const { parent, data } = context;
-  const item =
-    key === "full" ? null : data.items.find((entry) => String(entry.id) === String(key));
-  if (key !== "full" && !item) return;
-  const selected = highlightTimelineEl.querySelector(`[data-subclip="${key}"]`);
-  if (!selected) return;
-  highlightTimelineEl.querySelectorAll(".timeline-row").forEach((row) => {
-    row.classList.toggle("selected", row === selected);
-  });
-
-  const mediaKey = item ? item.media_key : parent.media_key || parent.id;
-  const mediaVersion = item ? item.media_version : parent.media_version || "1";
-  const version = encodeURIComponent(`${mediaKey}-${mediaVersion}`);
-  const base = item ? `/api/subclips/${item.id}` : `/api/media/${parent.id}`;
-  highlightVideoEl.pause();
-  highlightVideoEl.poster = `${base}/thumb.jpg?v=${version}`;
-  highlightVideoEl.src = `${base}/clip.mp4?v=${version}`;
-  highlightVideoEl.load();
-  highlightHintEl.textContent = item
-    ? `${item.label} · ${Math.round(item.duration)}s · ${fmt(item.start_s)}–${fmt(item.end_s)} · ${item.kind}`
-    : `Full ${Math.round(parent.end_s - parent.start_s)}s window`;
-  if (autoplay) {
-    highlightVideoEl.play().catch((error) => {
-      setStatus(`cannot play highlight: ${error.message}`, true);
-    });
-  }
-}
-
-async function openHighlights(windowId) {
-  const parent = state.items.find((item) => item.id === windowId);
-  if (!parent) return;
-  if (highlightDialog.open) highlightDialog.close();
-  setStatus("loading highlights…");
-  try {
-    const data = await api(`/api/windows/${windowId}/subclips`);
-    if (!data.items.length) {
-      setStatus("no short cuts for this window");
-      return;
-    }
-    state.highlight = { parent, data };
-    renderHighlightDialog(parent, data);
-    highlightDialog.showModal();
-    selectHighlight(String(data.items[0].id), false);
-    setStatus(`showing ${data.items.length} cuts for ${parent.relpath}`);
-  } catch (error) {
-    setStatus(`highlights failed: ${error.message}`, true);
-  }
-}
-
-grid.addEventListener("click", (event) => {
-  const subclipsButton = event.target.closest("button[data-subclips]");
-  if (subclipsButton) {
-    openHighlights(Number(subclipsButton.dataset.subclips));
-    return;
-  }
-  const button = event.target.closest("button[data-action]");
-  if (button) {
-    const card = button.closest(".card");
-    sendFeedback(Number(card.dataset.id), button.dataset.action);
-    return;
-  }
-  const nsfwButton = event.target.closest("button[data-nsfw]");
-  if (nsfwButton) {
-    const card = nsfwButton.closest(".card");
-    sendNsfw(Number(card.dataset.id), nsfwButton.dataset.nsfw);
-    return;
-  }
-  const play = event.target.closest("button[data-play]");
-  if (play) {
-    const id = Number(play.dataset.play);
-    const index = state.items.findIndex((entry) => entry.id === id);
-    if (index >= 0) state.index = index;
-    play.textContent = "…";
-    const video = play.closest(".video-wrap").querySelector("video");
-    video.play().catch((error) => {
-      play.textContent = "▶";
-      setStatus(`cannot play clip: ${error.message}`, true);
-    });
-    return;
-  }
-  const card = event.target.closest(".card");
-  if (!card) return;
-  const index = state.items.findIndex((entry) => entry.id === Number(card.dataset.id));
-  if (index >= 0) state.index = index;
-});
-
-grid.addEventListener(
-  "play",
-  (event) => {
-    const wrap = event.target.closest(".video-wrap");
-    if (wrap) wrap.classList.add("playing");
-  },
-  true,
-);
-grid.addEventListener(
-  "pause",
-  (event) => {
-    const wrap = event.target.closest(".video-wrap");
-    if (wrap) {
-      wrap.classList.remove("playing");
-      const overlay = wrap.querySelector(".play-overlay");
-      if (overlay) overlay.textContent = "▶";
-    }
-  },
-  true,
-);
-
-sortEl.addEventListener("change", () => { state.sort = sortEl.value; load(true); });
-categoryEl.addEventListener("change", () => { state.category = categoryEl.value; load(true); });
-labelEl.addEventListener("change", () => { state.label = labelEl.value; load(true); });
-dateFromEl.addEventListener("change", () => {
-  state.dateFrom = dateFromEl.value;
-  if (state.dateFrom && state.dateTo && state.dateFrom > state.dateTo) {
-    state.dateTo = state.dateFrom;
-    dateToEl.value = state.dateTo;
-  }
-  load(true);
-});
-dateToEl.addEventListener("change", () => {
-  state.dateTo = dateToEl.value;
-  if (state.dateFrom && state.dateTo && state.dateTo < state.dateFrom) {
-    state.dateFrom = state.dateTo;
-    dateFromEl.value = state.dateFrom;
-  }
-  load(true);
-});
-nsfwFilterEl.addEventListener("change", () => { state.nsfwFilter = nsfwFilterEl.value; load(true); });
-groupByFileEl.addEventListener("change", () => { state.groupByFile = groupByFileEl.checked; load(true); });
-minScoreEl.addEventListener("input", () => {
-  state.minScore = Number(minScoreEl.value);
-  minScoreValueEl.textContent = state.minScore.toFixed(2);
-});
-minScoreEl.addEventListener("change", () => load(true));
-loadMoreEl.addEventListener("click", () => load(false));
-
-retrainEl.addEventListener("click", async () => {
-  setStatus("training…");
+async function retrain() {
+  setStatus("Training the ranker…");
   try {
     const data = await api("/api/retrain", { method: "POST" });
     if (data.trained) {
-      setStatus(`ranker trained on ${data.n} reviewed windows (accuracy ${(data.accuracy * 100).toFixed(0)}%)`);
       state.sort = "learned";
-      sortEl.value = "learned";
-      load(true);
+      syncControls();
+      await loadStats();
+      await loadWindows(true);
+      setStatus(`Ranker trained on ${data.n} windows (accuracy ${(data.accuracy * 100).toFixed(0)}%).`);
     } else {
       setStatus(data.message);
     }
   } catch (error) {
-    setStatus(`retrain failed: ${error.message}`, true);
+    setStatus(`Retrain failed: ${error.message}`, true);
   }
-});
+}
 
-highlightTimelineEl.addEventListener("click", (event) => {
-  const row = event.target.closest(".timeline-row[data-subclip]");
+function ensureHighlightDialog() {
+  if (highlightDialog) return highlightDialog;
+  highlightDialog = document.createElement("dialog");
+  highlightDialog.className = "hl";
+  highlightDialog.innerHTML = `
+    <div class="hl-head">
+      <div class="hl-heading">
+        <p class="hl-kicker">Highlights</p>
+        <h2 class="hl-title"></h2>
+        <p class="hl-sub"></p>
+      </div>
+      <button class="hl-close" type="button" aria-label="Close">×</button>
+    </div>
+    <div class="hl-body">
+      <div class="hl-timeline"></div>
+      <div class="hl-player">
+        <video class="hl-video" controls playsinline preload="none"></video>
+        <p class="hl-hint"></p>
+      </div>
+    </div>`;
+  document.body.append(highlightDialog);
+  highlightDialog.querySelector(".hl-close").addEventListener("click", () => highlightDialog.close());
+  highlightDialog.addEventListener("click", (event) => {
+    if (event.target === highlightDialog) highlightDialog.close();
+  });
+  highlightDialog.addEventListener("close", () => {
+    const video = highlightDialog.querySelector(".hl-video");
+    video.pause();
+    video.removeAttribute("src");
+    video.removeAttribute("poster");
+    video.load();
+    state.highlight = null;
+  });
+  return highlightDialog;
+}
+
+function renderHighlightDialog(parent, data) {
+  const dialog = ensureHighlightDialog();
+  const start = Number(data.window_start_s);
+  const end = Number(data.window_end_s);
+  const span = Math.max(1, end - start);
+  const cuts = [...data.items];
+  cuts.push({
+    id: null,
+    label: "Full window",
+    duration: end - start,
+    offset_s: 0,
+    variant: "full",
+    kind: "full window",
+    media_version: parent.media_version,
+  });
+  dialog.querySelector(".hl-title").textContent = title(parent);
+  dialog.querySelector(".hl-sub").textContent = `${catName(parent.top_category)} · ${fmtStamp(parent)} · ${fmtRange(parent)}`;
+  const timeline = dialog.querySelector(".hl-timeline");
+  timeline.innerHTML = cuts
+    .map((cut) => {
+      const cutStart = start + Number(cut.offset_s || 0);
+      const cutEnd = Math.min(end, cutStart + Number(cut.duration || 0));
+      const left = ((cutStart - start) / span) * 100;
+      const width = Math.max(2, ((cutEnd - cutStart) / span) * 100);
+      return `<button class="hl-row" type="button" data-cut="${cut.id ?? "full"}">
+        <span class="hl-row-top">
+          <span class="hl-row-label">${esc(cut.label)}</span>
+          <span class="hl-row-dur">${Math.round(Number(cut.duration) || 0)}s</span>
+        </span>
+        <span class="hl-track"><span class="hl-bar" style="left:${left}%;width:${width}%"></span></span>
+        <span class="hl-row-time">${fmt(cutStart)}–${fmt(cutEnd)}</span>
+      </button>`;
+    })
+    .join("");
+  timeline.onclick = (event) => {
+    const row = event.target.closest(".hl-row");
+    if (row) selectHighlight(row.dataset.cut, true);
+  };
+}
+
+function selectHighlight(key, autoplay) {
+  const context = state.highlight;
+  if (!context || !highlightDialog) return;
+  const { parent, data } = context;
+  const cut =
+    key === "full" ? null : data.items.find((entry) => String(entry.id) === String(key));
+  if (key !== "full" && !cut) return;
+  const selected = highlightDialog.querySelector(`.hl-row[data-cut="${key}"]`);
+  if (!selected) return;
+  highlightDialog.querySelectorAll(".hl-row").forEach((row) => {
+    row.classList.toggle("is-active", row === selected);
+  });
+  const video = highlightDialog.querySelector(".hl-video");
+  const hint = highlightDialog.querySelector(".hl-hint");
+  const base = cut ? `/api/subclips/${cut.id}` : `/api/media/${parent.id}`;
+  const version = encodeURIComponent(
+    `${cut ? cut.media_key : parent.media_key || parent.id}-${cut ? cut.media_version : parent.media_version || "1"}`,
+  );
+  video.poster = `${base}/thumb.jpg?v=${version}`;
+  video.src = `${base}/clip.mp4?v=${version}`;
+  video.load();
+  hint.textContent = cut
+    ? `${cut.label} · ${Math.round(cut.duration)}s · ${fmt(Number(data.window_start_s) + Number(cut.offset_s || 0))}–${fmt(Number(data.window_start_s) + Number(cut.offset_s || 0) + Number(cut.duration))} · ${cut.kind}`
+    : `Full ${Math.round(parent.end_s - parent.start_s)}s window`;
+  if (autoplay) {
+    video.play().catch((error) => setStatus(`Cannot play highlight: ${error.message}`, true));
+  }
+}
+
+async function openHighlights(item) {
+  const parent = item || selectedItem();
+  if (!parent) return;
+  setStatus("Loading highlights…");
+  try {
+    const data = await api(`/api/windows/${parent.id}/subclips`);
+    state.highlight = { parent, data };
+    const dialog = ensureHighlightDialog();
+    renderHighlightDialog(parent, data);
+    if (!dialog.open) dialog.showModal();
+    if (data.items.length) selectHighlight(String(data.items[0].id), false);
+    else selectHighlight("full", false);
+    setStatus(
+      data.items.length
+        ? `Showing ${data.items.length} cuts for #${parent.id}.`
+        : `Showing the full window for #${parent.id}.`,
+    );
+  } catch (error) {
+    setStatus(`Highlights failed: ${error.message}`, true);
+  }
+}
+
+function openFilterDrawer() {
+  filterDrawer.showModal();
+}
+
+function openShortcuts() {
+  if (!shortcutsDialog) {
+    shortcutsDialog = document.createElement("dialog");
+    shortcutsDialog.className = "f-shortcuts";
+    shortcutsDialog.innerHTML = `
+      <div class="f-shortcuts-head">
+        <div><p class="f-label">Reference</p><h2>Keyboard shortcuts</h2></div>
+        <button type="button" aria-label="Close">×</button>
+      </div>
+      <div class="f-shortcuts-body">
+        <p><kbd>j</kbd><kbd>k</kbd><span>Move through the shortlist</span></p>
+        <p><kbd>a</kbd><span>Approve the selected moment</span></p>
+        <p><kbd>r</kbd><span>Reject the selected moment</span></p>
+        <p><kbd>c</kbd><span>Clear the review decision</span></p>
+        <p><kbd>space</kbd><span>Play or pause the inspector</span></p>
+        <p><kbd>h</kbd><span>Open highlights</span></p>
+        <p><kbd>f</kbd><span>Open filters</span></p>
+        <p><kbd>esc</kbd><span>Close the current panel</span></p>
+      </div>`;
+    document.body.append(shortcutsDialog);
+    shortcutsDialog.querySelector("button").addEventListener("click", () => shortcutsDialog.close());
+    shortcutsDialog.addEventListener("click", (event) => {
+      if (event.target === shortcutsDialog) shortcutsDialog.close();
+    });
+  }
+  shortcutsDialog.showModal();
+}
+
+function applyFilters() {
+  state.sort = sortEl.value;
+  state.category = categoryEl.value;
+  state.label = labelEl.value;
+  state.dateFrom = dateFromEl.value;
+  state.dateTo = dateToEl.value;
+  if (state.dateFrom && state.dateTo && state.dateFrom > state.dateTo) {
+    [state.dateFrom, state.dateTo] = [state.dateTo, state.dateFrom];
+  }
+  state.minScore = Number(minScoreEl.value);
+  state.nsfwFilter = nsfwFilterEl.value;
+  state.groupByFile = groupByFileEl.checked;
+  state.q = searchEl.value.trim();
+  syncControls();
+  filterDrawer.close();
+  loadWindows(true);
+}
+
+function resetFilters() {
+  state.sort = "score";
+  state.category = "";
+  state.label = "";
+  state.dateFrom = "";
+  state.dateTo = "";
+  state.minScore = 0;
+  state.nsfwFilter = "hide";
+  state.groupByFile = false;
+  state.q = "";
+  syncControls();
+  filterDrawer.close();
+  loadWindows(true);
+}
+
+grid.addEventListener("click", (event) => {
+  const row = event.target.closest(".f-row");
   if (!row) return;
-  selectHighlight(row.dataset.subclip, true);
+  selectItem(Number(row.dataset.id), false);
 });
 
-closeHighlightsEl.addEventListener("click", () => highlightDialog.close());
-highlightDialog.addEventListener("click", (event) => {
-  if (event.target === highlightDialog) highlightDialog.close();
+inspector.addEventListener("click", (event) => {
+  const item = selectedItem();
+  if (!item) return;
+  const action = event.target.closest("[data-action]");
+  if (action) {
+    sendFeedback(item.id, action.dataset.action);
+    return;
+  }
+  const nsfwButton = event.target.closest("[data-nsfw]");
+  if (nsfwButton) {
+    sendNsfw(item.id, nsfwButton.dataset.nsfw);
+    return;
+  }
+  const highlightButton = event.target.closest("[data-highlights]");
+  if (highlightButton) openHighlights(item);
 });
-highlightDialog.addEventListener("close", () => {
-  highlightVideoEl.pause();
-  highlightVideoEl.removeAttribute("src");
-  highlightVideoEl.load();
-  state.highlight = null;
+
+quickFiltersEl.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  state.category = button.dataset.cat;
+  categoryEl.value = state.category;
+  syncQuickFilters();
+  updateFilterCount();
+  loadWindows(true);
 });
+
+reviewTabsEl.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  state.label = button.dataset.view;
+  labelEl.value = state.label;
+  syncReviewTabs();
+  updateFilterCount();
+  loadWindows(true);
+});
+
+let searchTimer = null;
+searchEl.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.q = searchEl.value.trim();
+    updateFilterCount();
+    loadWindows(true);
+  }, 260);
+});
+
+minScoreEl.addEventListener("input", () => {
+  minScoreValueEl.textContent = Number(minScoreEl.value).toFixed(2);
+});
+
+loadMoreEl.addEventListener("click", () => loadWindows(false));
+
+for (const button of document.querySelectorAll("[data-retrain]")) {
+  button.addEventListener("click", retrain);
+}
+$("openFilters").addEventListener("click", openFilterDrawer);
+$("openFiltersTop").addEventListener("click", openFilterDrawer);
+$("closeFilters").addEventListener("click", () => filterDrawer.close());
+$("applyFilters").addEventListener("click", applyFilters);
+$("resetFilters").addEventListener("click", resetFilters);
+document.querySelector(".f-icon[title='Keyboard shortcuts']").addEventListener("click", openShortcuts);
+document.querySelector(".f-side-foot button").addEventListener("click", openShortcuts);
+filterDrawer.addEventListener("click", (event) => {
+  if (event.target === filterDrawer) filterDrawer.close();
+});
+$("navHighlights").addEventListener("click", () => openHighlights(selectedItem()));
+$("openSelectedHighlights").addEventListener("click", () => openHighlights(selectedItem()));
 
 document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
-  if (highlightDialog.open) return;
-  const tag = document.activeElement ? document.activeElement.tagName : "";
-  if (["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(tag)) return;
+  if (
+    filterDrawer.open
+    || (highlightDialog && highlightDialog.open)
+    || (shortcutsDialog && shortcutsDialog.open)
+  ) return;
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName)) return;
   const key = event.key.toLowerCase();
-  const current = state.items[state.index];
-  if (key === "j") { focusCard(state.index + 1); event.preventDefault(); }
-  else if (key === "k") { focusCard(state.index - 1); event.preventDefault(); }
-  else if (key === "a" && current) { sendFeedback(current.id, "good"); event.preventDefault(); }
-  else if (key === "r" && current) { sendFeedback(current.id, "bad"); event.preventDefault(); }
-  else if (key === "c" && current) { sendFeedback(current.id, "clear"); event.preventDefault(); }
-  else if (key === " " && current) { togglePlay(current.id); event.preventDefault(); }
+  if (key === "f") {
+    openFilterDrawer();
+    event.preventDefault();
+    return;
+  }
+  if (key === "j" || key === "k") {
+    if (!state.items.length) return;
+    const currentIndex = state.items.findIndex((item) => item.id === state.selectedId);
+    const nextIndex = Math.max(0, Math.min(state.items.length - 1, currentIndex + (key === "j" ? 1 : -1)));
+    if (nextIndex !== currentIndex || currentIndex < 0) selectItem(state.items[nextIndex].id, true);
+    event.preventDefault();
+    return;
+  }
+  if (key === " " && selectedItem()) {
+    togglePlay();
+    event.preventDefault();
+    return;
+  }
+  if (key === "h" && selectedItem()) {
+    openHighlights(selectedItem());
+    event.preventDefault();
+    return;
+  }
+  const item = selectedItem();
+  if (!item) return;
+  if (key === "a") sendFeedback(item.id, "good");
+  else if (key === "r") sendFeedback(item.id, "bad");
+  else if (key === "c") sendFeedback(item.id, "clear");
+  else return;
+  event.preventDefault();
 });
 
+syncControls();
 loadStats();
-load(true);
+loadWindows(true);

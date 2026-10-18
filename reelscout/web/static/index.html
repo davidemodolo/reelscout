@@ -3,80 +3,176 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>ReelScout</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css?v=__ASSET_VERSION__">
 </head>
-<body>
-<header>
-  <div class="topbar">
-    <h1>ReelScout</h1>
-    <div id="stats" class="stats">loading…</div>
-  </div>
-  <div class="controls">
-    <label>Sort
-      <select id="sort">
-        <option value="score">score</option>
-        <option value="recent">most recent</option>
-        <option value="learned">learned rank</option>
-      </select>
-    </label>
-    <label>Category
-      <select id="category">
-        <option value="">all</option>
-        <option value="landmark">scenery / landmark</option>
-        <option value="interaction">interaction</option>
-        <option value="food_shop">food / shop</option>
-      </select>
-    </label>
-    <label>Review
-      <select id="label">
-        <option value="">all</option>
-        <option value="none">unreviewed</option>
-        <option value="good">approved</option>
-        <option value="bad">rejected</option>
-      </select>
-    </label>
-    <label>From
-      <select id="dateFrom"><option value="">any</option></select>
-    </label>
-    <label>To
-      <select id="dateTo"><option value="">any</option></select>
-    </label>
-    <label class="check">
-      <input id="groupByFile" type="checkbox"> Group by file
-    </label>
-    <label>NSFW
-      <select id="nsfwFilter">
-        <option value="hide">hide</option>
-        <option value="show">show</option>
-        <option value="only">only NSFW</option>
-      </select>
-    </label>
-    <label class="slider">Min score
-      <input id="minScore" type="range" min="0" max="1" step="0.05" value="0">
-      <span id="minScoreValue">0.00</span>
-    </label>
-    <button id="retrain">Retrain ranker</button>
-    <a id="export" href="/api/export.csv?label=good" download="highlights.csv">Export approved CSV</a>
-  </div>
-  <div id="status" class="status">click a clip to play · keys: j/k move · a approve · r reject · c clear · space play/pause</div>
-</header>
-<main id="grid"></main>
-<div class="more"><button id="loadMore" hidden>Load more</button></div>
-<dialog id="highlightDialog" class="highlight-dialog">
-  <div class="dialog-head">
-    <div>
-      <h2>Highlights</h2>
-      <div id="highlightInfo" class="dialog-sub"></div>
+<body class="app">
+<aside class="f-sidebar">
+  <a class="f-brand" href="/">
+    <span class="f-mark">RS</span>
+    <span>ReelScout<small>Local archive</small></span>
+  </a>
+
+  <div class="f-library">
+    <p class="f-label">Library</p>
+    <div class="f-library-stats">
+      <span><b data-stat-windows>—</b>windows</span>
+      <span><b data-stat-hours>—</b>h</span>
+      <span><b data-stat-sources>—</b>clips</span>
     </div>
-    <button id="closeHighlights" class="dialog-close" type="button" aria-label="Close">×</button>
+    <div class="f-progress-label"><span><b data-reviewed>0</b> reviewed</span><span data-stat-nsfw>—</span></div>
+    <div class="f-progress"><i></i></div>
   </div>
-  <div class="dialog-body">
-    <div id="highlightTimeline" class="timeline"></div>
-    <video id="highlightVideo" controls playsinline preload="none"></video>
-    <div id="highlightHint" class="timeline-hint"></div>
+
+  <nav class="f-nav" aria-label="Sections">
+    <button class="is-active" type="button"><span>01</span>Library <b data-nav-all>—</b></button>
+    <button type="button" id="navHighlights"><span>02</span>Highlights <b>↗</b></button>
+    <button type="button"><span>03</span>Rough cut <em>next</em></button>
+    <button type="button"><span>04</span>Exports</button>
+    <button type="button"><span>05</span>Settings</button>
+  </nav>
+
+  <div class="f-side-actions">
+    <button type="button" data-retrain>Retrain ranker <span>↻</span></button>
+    <a href="/api/export.csv?label=good" download="highlights.csv">Export approved CSV <span>↓</span></a>
+  </div>
+
+  <div class="f-side-foot">
+    <span><i></i> Local only</span>
+    <span>v1.0</span>
+    <button type="button">Keyboard shortcuts <span>⌘</span></button>
+  </div>
+</aside>
+
+<main class="f-main">
+  <header class="f-head">
+    <div class="f-crumb">
+      <span>Library</span><span>/</span><span id="libraryPeriod">Library</span>
+      <span class="f-local"><i></i> local</span>
+    </div>
+    <div class="f-title-row">
+      <div>
+        <h1>The shortlist<span>.</span></h1>
+        <p><b data-stat-windows>—</b> windows from <b data-stat-hours>—</b> hours. <span data-stat-total>—</span> visible.</p>
+      </div>
+      <div class="f-head-actions">
+        <label class="f-search">⌕ <input id="search" type="search" placeholder="Search filename or moment" autocomplete="off"></label>
+        <button class="f-icon" id="openFiltersTop" type="button" aria-label="Filters" title="Filters">≡</button>
+        <button class="f-icon" type="button" aria-label="Help" title="Keyboard shortcuts">?</button>
+      </div>
+    </div>
+    <div class="f-subhead">
+      <div class="f-tabs" id="reviewTabs" role="tablist" aria-label="Review state">
+        <button class="is-active" type="button" data-view="">All <b data-tab-all>—</b></button>
+        <button type="button" data-view="none">Unreviewed <b data-tab-none>—</b></button>
+        <button type="button" data-view="good">Approved <b data-tab-good>—</b></button>
+        <button type="button" data-view="bad">Rejected <b data-tab-bad>—</b></button>
+      </div>
+      <span class="f-sort-note">Score <span>↓</span> · 30s windows</span>
+    </div>
+    <div class="f-statusbar"><span id="status" role="status">Loading library…</span><span class="f-keyhint">j/k move · a approve · r reject · space play</span></div>
+  </header>
+
+  <div class="f-workspace">
+    <section class="f-list-wrap" aria-label="Windows">
+      <div class="f-list-head">
+        <span>No.</span><span>Frame</span><span>Moment</span><span>Clock</span><span>Type</span><span>Score</span>
+      </div>
+      <div class="f-rows" id="grid"></div>
+      <div class="f-load"><button id="loadMore" type="button">Load more <span id="shownTotal">—</span></button></div>
+    </section>
+    <aside class="f-inspector" id="inspector" aria-live="polite">
+      <p class="f-empty">Select a moment to inspect it.</p>
+    </aside>
+  </div>
+
+  <footer class="f-footer">
+    <span>ReelScout / find the moments worth keeping</span>
+    <span>j / k move · a approve · r reject · c clear · space play</span>
+  </footer>
+</main>
+
+<div class="f-dock">
+  <span class="f-dock-count"><b id="shown">—</b> shown</span>
+  <span class="f-dock-rule"></span>
+  <div class="f-quick" id="quickFilters">
+    <button class="is-active" type="button" data-cat="">All</button>
+    <button type="button" data-cat="landmark">Scenery</button>
+    <button type="button" data-cat="interaction">People</button>
+    <button type="button" data-cat="food_shop">Food / shop</button>
+  </div>
+  <button class="f-dock-filter" id="openFilters" type="button">Filters <span id="filterCount">0</span></button>
+  <button class="f-dock-primary" id="openSelectedHighlights" type="button">Open highlights <span>↗</span></button>
+</div>
+
+<dialog class="f-drawer" id="filterDrawer">
+  <div class="f-drawer-head">
+    <div><p class="f-label">Refine</p><h2>Filters &amp; actions</h2></div>
+    <button id="closeFilters" type="button" aria-label="Close">×</button>
+  </div>
+  <div class="f-drawer-body">
+    <section>
+      <h3>View</h3>
+      <label>Sort
+        <select id="sort">
+          <option value="score">Score</option>
+          <option value="recent">Most recent</option>
+          <option value="learned">Learned rank</option>
+        </select>
+      </label>
+      <label class="f-check"><input id="groupByFile" type="checkbox"> Group by file</label>
+    </section>
+
+    <section>
+      <h3>Narrow</h3>
+      <label>Category
+        <select id="category">
+          <option value="">All</option>
+          <option value="landmark">Scenery / landmark</option>
+          <option value="interaction">Interaction</option>
+          <option value="food_shop">Food / shop</option>
+        </select>
+      </label>
+      <label>Review
+        <select id="label">
+          <option value="">All</option>
+          <option value="none">Unreviewed</option>
+          <option value="good">Approved</option>
+          <option value="bad">Rejected</option>
+        </select>
+      </label>
+      <label>NSFW
+        <select id="nsfwFilter">
+          <option value="hide">Hide</option>
+          <option value="show">Show</option>
+          <option value="only">Only NSFW</option>
+        </select>
+      </label>
+      <div class="f-two">
+        <label>From<select id="dateFrom"><option value="">Any</option></select></label>
+        <label>To<select id="dateTo"><option value="">Any</option></select></label>
+      </div>
+      <label class="f-range">Minimum score <output id="minScoreValue">0.00</output>
+        <input id="minScore" type="range" min="0" max="1" step="0.05" value="0">
+      </label>
+    </section>
+
+    <section>
+      <h3>Library actions</h3>
+      <button class="f-wide" type="button" data-retrain>Retrain ranker <span>↻</span></button>
+      <a class="f-wide" href="/api/export.csv?label=good" download="highlights.csv">Export approved CSV <span>↓</span></a>
+    </section>
+  </div>
+  <div class="f-drawer-foot">
+    <button id="resetFilters" type="button">Reset</button>
+    <button id="applyFilters" type="button">Show results <span>→</span></button>
   </div>
 </dialog>
+
 <script src="/static/app.js?v=__ASSET_VERSION__"></script>
 </body>
 </html>
