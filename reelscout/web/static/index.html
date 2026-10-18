@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReelScout</title>
+<link rel="stylesheet" href="/static/style.css?v=__ASSET_VERSION__">
+</head>
+<body>
+<header>
+  <div class="topbar">
+    <h1>ReelScout</h1>
+    <div id="stats" class="stats">loading…</div>
+  </div>
+  <div class="controls">
+    <label>Sort
+      <select id="sort">
+        <option value="score">score</option>
+        <option value="recent">most recent</option>
+        <option value="learned">learned rank</option>
+      </select>
+    </label>
+    <label>Category
+      <select id="category">
+        <option value="">all</option>
+        <option value="landmark">scenery / landmark</option>
+        <option value="interaction">interaction</option>
+        <option value="food_shop">food / shop</option>
+      </select>
+    </label>
+    <label>Review
+      <select id="label">
+        <option value="">all</option>
+        <option value="none">unreviewed</option>
+        <option value="good">approved</option>
+        <option value="bad">rejected</option>
+      </select>
+    </label>
+    <label>From
+      <select id="dateFrom"><option value="">any</option></select>
+    </label>
+    <label>To
+      <select id="dateTo"><option value="">any</option></select>
+    </label>
+    <label class="check">
+      <input id="groupByFile" type="checkbox"> Group by file
+    </label>
+    <label>NSFW
+      <select id="nsfwFilter">
+        <option value="hide">hide</option>
+        <option value="show">show</option>
+        <option value="only">only NSFW</option>
+      </select>
+    </label>
+    <label class="slider">Min score
+      <input id="minScore" type="range" min="0" max="1" step="0.05" value="0">
+      <span id="minScoreValue">0.00</span>
+    </label>
+    <button id="retrain">Retrain ranker</button>
+    <a id="export" href="/api/export.csv?label=good" download="highlights.csv">Export approved CSV</a>
+  </div>
+  <div id="status" class="status">click a clip to play · keys: j/k move · a approve · r reject · c clear · space play/pause</div>
+</header>
+<main id="grid"></main>
+<div class="more"><button id="loadMore" hidden>Load more</button></div>
+<dialog id="highlightDialog" class="highlight-dialog">
+  <div class="dialog-head">
+    <div>
+      <h2>Highlights</h2>
+      <div id="highlightInfo" class="dialog-sub"></div>
+    </div>
+    <button id="closeHighlights" class="dialog-close" type="button" aria-label="Close">×</button>
+  </div>
+  <div class="dialog-body">
+    <div id="highlightTimeline" class="timeline"></div>
+    <video id="highlightVideo" controls playsinline preload="none"></video>
+    <div id="highlightHint" class="timeline-hint"></div>
+  </div>
+</dialog>
+<script src="/static/app.js?v=__ASSET_VERSION__"></script>
+</body>
+</html>
