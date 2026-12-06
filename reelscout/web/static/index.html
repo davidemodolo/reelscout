@@ -29,11 +29,10 @@
   </div>
 
   <nav class="f-nav" aria-label="Sections">
-    <button class="is-active" type="button"><span>01</span>Library <b data-nav-all>—</b></button>
+    <button class="is-active" type="button" id="navLibrary"><span>01</span>Library <b data-nav-all>—</b></button>
     <button type="button" id="navHighlights"><span>02</span>Highlights <b>↗</b></button>
-    <button type="button"><span>03</span>Rough cut <em>next</em></button>
-    <button type="button"><span>04</span>Exports</button>
-    <button type="button"><span>05</span>Settings</button>
+    <button type="button" id="navRoughCut" title="Rough cut projects"><span>03</span>Rough cuts <b data-nav-roughcut>0</b></button>
+    <button type="button" id="navExports"><span>04</span>Exports <b>↓</b></button>
   </nav>
 
   <div class="f-side-actions">
@@ -74,7 +73,7 @@
       </div>
       <span class="f-sort-note">Score <span>↓</span> · 30s windows</span>
     </div>
-    <div class="f-statusbar"><span id="status" role="status">Loading library…</span><span class="f-keyhint">j/k move · a approve · r reject · space play</span></div>
+    <div class="f-statusbar"><span class="f-status-wrap"><span id="status" role="status">Loading library…</span><button type="button" id="statusAction" class="f-status-action" hidden></button></span><span class="f-keyhint">j/k move · a approve · r reject · space play</span></div>
   </header>
 
   <div class="f-workspace">
@@ -124,6 +123,12 @@
           <option value="learned">Learned rank</option>
         </select>
       </label>
+      <label>Order
+        <select id="sortOrder">
+          <option value="desc">Descending</option>
+          <option value="asc">Ascending</option>
+        </select>
+      </label>
       <label class="f-check"><input id="groupByFile" type="checkbox"> Group by file</label>
     </section>
 
@@ -170,6 +175,109 @@
   <div class="f-drawer-foot">
     <button id="resetFilters" type="button">Reset</button>
     <button id="applyFilters" type="button">Show results <span>→</span></button>
+  </div>
+</dialog>
+
+<dialog class="rc" id="roughCutDialog">
+  <div class="rc-shell">
+    <header class="rc-head">
+      <div class="rc-heading">
+        <p class="f-label">Rough cut</p>
+        <h2 id="rcTitle">Build a rough cut</h2>
+        <p id="rcSub">Keep complete clips or pick the strongest subpieces.</p>
+      </div>
+      <div class="rc-head-actions">
+        <span class="rc-status" id="rcStatus" role="status"></span>
+        <button type="button" id="rcNew">All projects</button>
+        <a id="rcExport" href="#" download>Export .kdenlive</a>
+        <button class="rc-close" type="button" id="rcClose" aria-label="Close rough cut">×</button>
+      </div>
+    </header>
+
+    <div class="rc-body">
+      <section class="rc-main">
+        <div class="rc-setup" id="rcSetup">
+          <div class="rc-projects" id="rcProjects" hidden>
+            <div class="rc-projects-head"><p class="f-label">Your rough cuts</p><span id="rcProjectCount"></span></div>
+            <div class="rc-project-list" id="rcProjectList"></div>
+          </div>
+          <p class="f-label">New project</p>
+          <h3>Turn the shortlist into a first cut.</h3>
+          <p class="rc-setup-copy">For every clip you can discard it, keep the full window, or choose one or more algorithm cuts.</p>
+          <div class="rc-setup-grid">
+            <label>Name<input id="rcName" type="text" maxlength="120" autocomplete="off"></label>
+            <div class="rc-candidate-box">
+              <span class="rc-candidate-label">Candidates</span>
+              <strong id="rcCandidateCount">—</strong>
+              <span id="rcCandidateSort">Reading current filters…</span>
+            </div>
+          </div>
+          <div class="rc-source">
+            <label class="rc-check"><input id="rcApprovedOnly" type="checkbox" checked> Approved clips only</label>
+            <div class="rc-chips" id="rcFilterChips"></div>
+            <button type="button" id="rcEditFilters">Edit filters</button>
+          </div>
+          <div class="rc-candidate-preview" id="rcCandidatePreview"></div>
+          <p class="rc-setup-hint" id="rcSetupHint"></p>
+          <button class="rc-start" id="rcStart" type="button">Start rough cut <span>→</span></button>
+        </div>
+
+        <div class="rc-review" id="rcReview" hidden>
+          <div class="rc-progress">
+            <span id="rcProgressText">0 of 0 reviewed</span>
+            <i><b id="rcProgressBar"></b></i>
+          </div>
+          <article class="rc-card" id="rcCard"></article>
+          <div class="rc-actions" id="rcActions"></div>
+          <div class="rc-step">
+            <button type="button" id="rcPrev">← Previous</button>
+            <button type="button" id="rcAuditDone" hidden>Done reviewing</button>
+            <button type="button" id="rcNext">Next →</button>
+          </div>
+          <p class="rc-keys">d discard · f keep complete · s keep selected · j/k or ↑/↓ move · space play · ? shortcuts</p>
+        </div>
+
+        <div class="rc-done" id="rcDone" hidden>
+          <p class="f-label">Rough cut ready</p>
+          <h3 id="rcDoneTitle">Every clip has a decision.</h3>
+          <p id="rcDoneCopy">Export the project and continue editing in Kdenlive.</p>
+          <div class="rc-done-actions">
+            <a class="rc-start" id="rcDoneExport" href="#" download>Download .kdenlive <span>↓</span></a>
+            <button type="button" id="rcDoneReview">Review decisions</button>
+            <button type="button" id="rcDoneNew">New rough cut</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="rc-side" id="rcSide">
+        <div class="rc-counts" id="rcCounts"></div>
+        <div class="rc-side-head">
+          <h3>Selected pieces</h3>
+          <span id="rcItemCount">0</span>
+        </div>
+        <div class="rc-item-list" id="rcItemList"></div>
+        <div class="rc-editor" id="rcEditor" hidden>
+          <div class="rc-editor-head">
+            <div><p class="f-label">Edit piece</p><strong id="rcEditName">—</strong></div>
+            <button type="button" id="rcEditClose" aria-label="Close editor">×</button>
+          </div>
+          <div class="rc-edit-preview"><img id="rcEditThumb" alt=""><i></i></div>
+          <div class="rc-rotate">
+            <button type="button" data-rotate="-90" aria-label="Rotate left">↺</button>
+            <span id="rcRotation">0°</span>
+            <button type="button" data-rotate="90" aria-label="Rotate right">↻</button>
+          </div>
+          <label>Zoom <output id="rcZoomValue">100%</output><input id="rcZoom" type="range" min="1" max="2.5" step="0.05" value="1"></label>
+          <div class="rc-crop-grid">
+            <label>Left <output id="rcCropLeftValue">0%</output><input id="rcCropLeft" type="range" min="0" max="0.4" step="0.01" value="0"></label>
+            <label>Right <output id="rcCropRightValue">0%</output><input id="rcCropRight" type="range" min="0" max="0.4" step="0.01" value="0"></label>
+            <label>Top <output id="rcCropTopValue">0%</output><input id="rcCropTop" type="range" min="0" max="0.4" step="0.01" value="0"></label>
+            <label>Bottom <output id="rcCropBottomValue">0%</output><input id="rcCropBottom" type="range" min="0" max="0.4" step="0.01" value="0"></label>
+          </div>
+          <button class="rc-reset" id="rcResetEdits" type="button">Reset edits</button>
+        </div>
+      </aside>
+    </div>
   </div>
 </dialog>
 
