@@ -13,6 +13,7 @@ ReelScout is a local-first review tool for long travel/chest-cam footage. It fin
 - `ranking.py` — logistic ranker trained from UI feedback.
 - `nsfw.py` — Qwen2.5-VL-3B multi-frame reviewer; flags adult shops/magazines/videos/toys and stores the evidence.
 - `web/` — FastAPI + vanilla JS UI.
+- `kdenlive.py` builds a Kdenlive project from a rough cut.
 - `db.py` — SQLite metadata (`index.db`).
 - `cli.py` — command entry point.
 
@@ -60,13 +61,19 @@ uv pip install --python .venv/bin/python -r requirements-test.txt
 
 ## UI
 
-- Sidebar: library stats, sections, retrain and CSV export actions.
-- Main list: searchable shortlist with review tabs; each row shows the frame, moment, clock, category and score.
+- Sidebar: library stats, sections (Library, Highlights, Rough cuts, Exports), retrain and CSV export actions.
+- Main list: searchable shortlist with review tabs; each row shows the frame, moment, clock, category and score. Reviewing a clip updates the list in place and moves to the next row.
+- Filters, review tab, search and the selected clip are kept in the URL, so a refresh or a bookmark restores the view.
 - Inspector: video preview, score/signal breakdown, approve/reject/clear, and NSFW evidence plus **NSFW**, **Safe**, **Clear NSFW** controls.
-- **Highlights** opens a modal with a 30s timeline and 10s/12s/15s cuts of the strongest moments, plus the full window. Each cut shows its absolute times and signal type; proxies are generated lazily.
+- **Highlights** opens a modal with a 30s timeline and 10s/12s/15s cuts of the strongest moments, plus the full window. Each cut shows its absolute times and signal type; proxies are generated lazily. The modal has approve/reject/clear and previous/next window controls.
+- **Rough cuts**: turn the shortlist into a first cut. Candidates come from the library filters (approved clips only by default). For each clip you discard it, keep the full window, or keep one or more algorithm cuts; kept pieces can be rotated, zoomed and cropped. Keeping a clip also approves it in the library if it had no review. Projects can be reopened, renamed and deleted, and export to a `.kdenlive` project that points at the original media.
+- **Exports**: approved clips as CSV and every rough cut as `.kdenlive`.
 - Bottom dock: quick category filters, active filter count, and Open highlights.
-- Filters drawer: sort, category, review state, NSFW (hide / show / only NSFW), date range, group by file, minimum score, retrain, export.
-- Keys: `j`/`k` move, `a` approve, `r` reject, `c` clear, `space` play/pause, `h` highlights.
+- Filters drawer: sort, category, review state, NSFW (hide / show / only NSFW), date range, group by file, minimum score, retrain, export. Retraining offers to switch to the learned rank sort instead of switching on its own.
+- Keys (press `?` for the full list):
+  - Library: `j`/`k` move, `a` approve, `r` reject, `c` clear, `space` play/pause, `h` highlights, `f` filters.
+  - Highlights: `j`/`k` next/previous window, `a`/`r`/`c` review, `space` play/pause.
+  - Rough cut: `d` or `←` discard, `f` or `→` keep complete, `s` keep selected cuts, `j`/`k` or `↓`/`↑` move, `space` play/pause.
 
 ## Minimum hardware
 
