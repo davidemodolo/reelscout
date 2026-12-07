@@ -790,6 +790,7 @@ body.app .hl-bar { background: var(--f-coral); }
 
 [hidden] { display: none !important; }
 
+.rc:focus { outline: 0; }
 .rc {
   position: fixed;
   inset: 0;
