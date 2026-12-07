@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Generate a small synthetic library (6 clips, about 17 minutes) to try ReelScout
-# without real footage. Only ffmpeg is needed.
+# Generate a small synthetic library (6 clips, about 17 minutes of video, around
+# 10 minutes to render) to try ReelScout without real footage. Only ffmpeg is
+# needed.
 #
 #   scripts/demo-footage.sh [OUT_DIR]      # default: ./demo-footage
 #
-# With Docker:
-#   docker compose run --rm --entrypoint bash -v "$PWD/scripts:/scripts:ro" \
-#     reelscout /scripts/demo-footage.sh "$REELSCOUT_FOOTAGE_DIR"
+# With Docker, after `docker compose build`:
+#   docker run --rm --user "$(id -u):$(id -g)" --entrypoint bash \
+#     -v "$PWD/scripts:/scripts:ro" -v ~/footage:/out \
+#     reelscout:local /scripts/demo-footage.sh /out
 set -euo pipefail
 
 out=${1:-demo-footage}
