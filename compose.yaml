@@ -1,0 +1,31 @@
+# Footage and cache are mounted at the same absolute paths as on the host:
+# the database stores absolute source paths, and Kdenlive exports point at them.
+# Set REELSCOUT_FOOTAGE_DIR and REELSCOUT_CACHE_DIR as absolute paths (no ~)
+# in .env or the shell.
+#
+#   docker compose up -d                      # UI on http://127.0.0.1:8000
+#   docker compose run --rm reelscout index   # any pipeline step
+services:
+  reelscout:
+    build: .
+    image: reelscout:local
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      REELSCOUT_FOOTAGE_DIR: ${REELSCOUT_FOOTAGE_DIR:?set REELSCOUT_FOOTAGE_DIR}
+      REELSCOUT_CACHE_DIR: ${REELSCOUT_CACHE_DIR:?set REELSCOUT_CACHE_DIR}
+      REELSCOUT_NSFW_VLM_BATCH: ${REELSCOUT_NSFW_VLM_BATCH:-24}
+      REELSCOUT_NSFW_THRESHOLD: ${REELSCOUT_NSFW_THRESHOLD:-0.5}
+    volumes:
+      - ${REELSCOUT_FOOTAGE_DIR}:${REELSCOUT_FOOTAGE_DIR}:ro
+      - ${REELSCOUT_CACHE_DIR}:${REELSCOUT_CACHE_DIR}
+      # Reuse models already downloaded on the host (~8.5 GB).
+      - ${HF_CACHE_DIR:-${HOME}/.cache/huggingface}:/hf
+    ports:
+      - "127.0.0.1:${REELSCOUT_PORT:-8000}:8000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
