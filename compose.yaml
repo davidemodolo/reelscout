@@ -20,6 +20,8 @@ services:
       - ${REELSCOUT_CACHE_DIR}:${REELSCOUT_CACHE_DIR}
       # Reuse models already downloaded on the host (~8.5 GB).
       - ${HF_CACHE_DIR:-${HOME}/.cache/huggingface}:/hf
+      # Use the host time zone for timestamps stored in the database.
+      - /etc/localtime:/etc/localtime:ro
     ports:
       - "127.0.0.1:${REELSCOUT_PORT:-8000}:8000"
     deploy:
