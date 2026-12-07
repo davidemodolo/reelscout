@@ -1651,6 +1651,10 @@ function renderRoughCut() {
   }
   rcProgressText.textContent = `${counts.decided} of ${counts.total} reviewed`;
   rcProgressBar.style.width = `${counts.total ? (counts.decided / counts.total) * 100 : 0}%`;
+  // Hiding the setup view drops focus to <body>, outside the dialog, where its shortcuts don't fire.
+  if (roughDialog.open && !roughDialog.contains(document.activeElement)) {
+    roughDialog.focus({ preventScroll: true });
+  }
 }
 
 function renderRoughCard() {
